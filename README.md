@@ -1,16 +1,22 @@
 # 🧠 Second Brain in a Box
 
 A personal agent for **Fly.io Hack-mas** (26 Dec 2026 – 1 Jan 2027): it eats
-your documents (from a Box folder, upload, or paste), indexes them, answers
-questions with **exact file citations**, and writes a daily "what changed"
-summary back to Box. It runs on a Fly.io **Sprite** and uses Sprites
-connectors (OpenRouter / Box / Pinecone).
+your documents (from a Box folder, upload, or paste), indexes them locally,
+answers questions with **exact file citations**, synthesizes deadlines across
+documents, and writes a "what changed today" summary back to Box. It runs on
+a Fly.io **Sprite**. The Box Sprites connector is verified end-to-end in the
+live demo; OpenRouter and Pinecone integrations are implemented as optional
+connectors but are not yet claimed as live.
 
 **The demo never dies on a quota.** Retrieval is deterministic local BM25 and
 answers fall back to extractive, cited sentences with **zero API keys**. When
-configured, exactly **one** free GLM call per question
-(`z-ai/glm-5.3:free` via OpenRouter, 50 req/day on a never-paid account)
-phrases the answer over the retrieved excerpts; answers are cached.
+OpenRouter is configured, exactly **one** free GLM call per question
+(`z-ai/glm-5.3:free`, 50 req/day on a never-paid account) can phrase the
+answer over the retrieved excerpts; answers are cached.
+
+Verified in the live demo: verbatim citations, a latest-vs-old document trap,
+bilingual honest refusal (5/5 in retest), free-form cross-document deadline
+synthesis, a deadline-bearing daily summary, and Box write-back plus sync.
 
 Stdlib-only Python 3.11+ — no pip installs, so Sprite deploy is just copying
 files.
@@ -18,7 +24,7 @@ files.
 ## Run locally
 
 ```bash
-cd second-brain
+cd second-brain-in-a-box
 python3 app.py            # http://localhost:8080  (PORT env to change)
 python3 -m unittest discover -s tests -v
 ```
@@ -70,15 +76,16 @@ Sprites connectors hold credentials in Fly's control plane — keys never enter
 the Sprite; the Sprite calls the connector URL. Set these up per connector
 in the dashboard and grant access to this Sprite by label/name:
 
-- **OpenRouter** (first-class connector): point `OPENROUTER_BASE_URL` at the
-  connector endpoint, leave `OPENROUTER_API_KEY` empty. Or set the key as a
-  Sprite env var instead — the app supports both.
-- **Box** (partner): OAuth/API per dashboard; the app's Box sync uses
-  `BOX_ACCESS_TOKEN` + `BOX_FOLDER_ID` (Box REST API) when a token is
-  provided directly.
-- **Pinecone** (partner): `PINECONE_API_KEY` + `PINECONE_INDEX_HOST` for an
-  integrated-embedding index; chunks are mirrored via the records API and
-  semantic hits merge with local BM25 results.
+- **Box** (partner, verified live): connect Box in the Fly dashboard, grant
+  the Sprite access, and point `BOX_API_BASE` / `BOX_UPLOAD_BASE` at the
+  Sprites connector gateway. A direct `BOX_ACCESS_TOKEN` also works.
+- **OpenRouter** (optional, not yet live in this demo): point
+  `OPENROUTER_BASE_URL` at the connector endpoint and leave
+  `OPENROUTER_API_KEY` empty, or set a direct key as a Sprite env var.
+- **Pinecone** (optional, not yet live in this demo): set
+  `PINECONE_API_KEY` + `PINECONE_INDEX_HOST` for an integrated-embedding
+  index; chunks are mirrored via the records API and semantic hits merge
+  with local BM25 results.
 
 ## Environment variables
 
@@ -91,16 +98,18 @@ See `.env.example`. All optional:
 | `OPENROUTER_API_KEY` | Direct OpenRouter key (skip if using the Fly connector URL) |
 | `OPENROUTER_BASE_URL` | API base or Sprites connector endpoint |
 | `OPENROUTER_MODELS` | Ordered free-model fallback list |
-| `BOX_ACCESS_TOKEN`, `BOX_FOLDER_ID` | Box sync in / daily summary out |
+| `BOX_ACCESS_TOKEN`, `BOX_FOLDER_ID` | Direct Box token (not needed with connector gateway) |
+| `BOX_API_BASE`, `BOX_UPLOAD_BASE` | Box API or Sprites connector gateway endpoints |
 | `PINECONE_API_KEY`, `PINECONE_INDEX_HOST`, `PINECONE_NAMESPACE` | Pinecone mirror + semantic search |
+| `MODEL_TIMEOUT_SECONDS` | Optional model call timeout (default 12) |
 
 ## Architecture
 
 ```
 Box folder ──sync──┐
-upload / paste ────┼─► chunker ─► local BM25 index ─► top excerpts ─┬─► 1× GLM (free) ─► cited answer
-seed docs ─────────┘        └────► Pinecone records (mirror)        └─► extractive fallback (no key)
-change log ─► daily "what changed" summary ─► written back to Box
+upload / paste ────┼─► chunker ─► local BM25 index ─► top excerpts ─► cited extractive answer
+seed docs ─────────┘        ├────► optional Pinecone mirror          └─► optional 1× GLM phrasing
+change log + deadlines ─► "what changed today" summary ─► written back to Box
 ```
 
 - `app.py` — everything: store, chunking, BM25, extractive answers,
@@ -116,25 +125,27 @@ change log ─► daily "what changed" summary ─► written back to Box
 
 ## Honest limits
 
-- **Connectors are not live yet.** As of the Zerodot review (27 Dec 2026)
-  `/api/status` reports Box, Pinecone and OpenRouter/GLM as
-  `configured: false`. Do **not** claim Box sync, Pinecone indexing, or
-  GLM phrasing in the submission text until each connector is verified
-  end-to-end from inside the Sprite. What is proven today: public UI,
-  local BM25 retrieval with exact citations, honest refusal, zero-key
-  fallback.
+- **Box is live; OpenRouter and Pinecone are not yet claimed.** On 27 Dec
+  2026 the Box connector was verified from inside the Sprite: the folder is
+  readable, the deadline-bearing summary is written to Box, and sync pulls
+  it back. Do **not** claim Pinecone indexing or GLM phrasing until each is
+  verified end-to-end. Proven today: public UI, local BM25 retrieval with
+  exact citations, deadline synthesis, honest refusal, zero-key fallback,
+  and Box sync/write-back.
 - **Refusal behaviour:** if a question's key term appears nowhere in the
   corpus, or best-hit coverage/score is weak, the agent answers "Tidak
   tahu / I don't know" with no citations rather than quoting an
   irrelevant low-score sentence. Date questions boost chunks containing
   real dates and can synthesize across documents, each date cited.
-- **Connector dashboard setup is not yet verified** — research (27 Dec 2026)
-  confirmed the connectors exist, but exact Box/Pinecone/OpenRouter setup
-  steps in the Fly dashboard need a live account to confirm. The app is
-  built so each integration is env-configured and independently optional.
+- **OpenRouter/Pinecone dashboard setup is not yet verified live.** Each
+  integration is env-configured and independently optional; local BM25 is
+  always primary.
 - **Pinecone path is implemented against the documented records API**
-  (integrated embedding) but **not yet verified against a live index**.
-  Every Pinecone call is best-effort; local BM25 is always primary.
+  (integrated embedding). A free Starter index exists, but the app path is
+  **not yet verified against that live index**. Every Pinecone call is
+  best-effort.
+- Citations name the source file and chunk; they are not yet clickable Box
+  links. The summary is generated on demand, not by a proven nightly job.
 - Box sync imports text-like files (.txt/.md/.csv/.json); PDFs/images are
   skipped, not OCR'd.
 - Free OpenRouter quota is 50 requests/day; the app spends at most one
@@ -154,23 +165,26 @@ change log ─► daily "what changed" summary ─► written back to Box
    document's 2026 date. Then the valve-code question (4271, cited).
 4. (38–50s) Ask the cross-document date question (STNK + rental contract
    end dates), both dates cited from their own files.
-5. (50–60s) Show "What changed today" and connector status honestly:
-   local BM25 always on; Box/Pinecone/GLM only claimed once verified.
+5. (50–60s) Show "What changed today", its upcoming-deadlines section, and
+   connector status honestly: Box live, local BM25 always on, and
+   Pinecone/GLM only claimed once verified.
 
 ## Submission description (draft, 1–2 sentences)
 
-> Second Brain in a Box is a personal agent on a Fly.io Sprite that ingests
-> your Box documents, indexes them locally and in Pinecone, and answers
-> questions with exact file citations — phrased by free GLM via the
-> OpenRouter connector, with a deterministic no-key fallback so recall
-> never dies on a quota. Every night it writes a "what changed today"
-> summary back to Box.
+> Second Brain in a Box is a personal agent on a Fly.io Sprite that syncs
+> documents from Box, indexes them locally, answers with exact file
+> citations, refuses when the documents do not know, and synthesizes
+> deadlines across files. It writes a deadline-bearing "what changed today"
+> summary back to Box, while deterministic no-key retrieval keeps recall
+> alive without a model quota.
 
 ## Method note (JEJAK)
 
 Built 27 Dec 2026. SUPERAGENT V10 router run by the lead agent:
 PRIMARY `ai-builder`, SUPPORTING `infra-deploy`, both read in full before
-the build. Research: `../research-connectors.md` (router →
-`scientific-research`) and `../research-sprites.md` (router →
-`infra-deploy`), checked against official Fly/OpenRouter/Box/Pinecone pages
-on 27 Dec 2026.
+the build. Connector and Sprite research was checked against official
+Fly/OpenRouter/Box/Pinecone pages on 27 Dec 2026.
+
+## License
+
+MIT — see `LICENSE`.

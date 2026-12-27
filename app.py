@@ -880,7 +880,7 @@ button.ghost{background:#24304a;color:var(--ink)}
 <section class="card"><h2>What changed today</h2><pre id="summary">…</pre>
 <button class="ghost" onclick="summaryToBox()">Write summary back to Box</button></section>
 <section class="card"><h2>How it works</h2>
-<p><small>Documents are chunked and indexed locally with BM25, so recall never dies on a quota. When configured, one free GLM call (OpenRouter <code>z-ai/glm-5.3:free</code>) phrases the answer over the retrieved excerpts; Box supplies the files and receives the daily summary; Pinecone mirrors the chunks for semantic search.</small></p>
+<p><small>Documents are chunked and indexed locally with BM25, so recall never dies on a quota. Box supplies the files and receives the on-demand “what changed today” summary. Optional integrations, only when configured and verified: one free GLM call (OpenRouter <code>z-ai/glm-5.3:free</code>) can phrase answers, and Pinecone can mirror chunks for semantic search.</small></p>
 </section></div></div><script>
 const $=id=>document.getElementById(id);
 async function j(url,opt){const r=await fetch(url,opt);const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);return d}
